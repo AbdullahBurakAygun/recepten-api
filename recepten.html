@@ -1,0 +1,152 @@
+<!doctype html>
+<html lang="nl">
+<head>
+  <meta charset="utf-8" />
+  <title>Recepten (Node + Mongo)</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <style>
+    body{font-family:system-ui,Arial,sans-serif;max-width:900px;margin:24px auto;padding:0 12px}
+    h1{margin:0 0 12px}
+    form, .card{border:1px solid #ddd;border-radius:10px;padding:14px;margin:12px 0}
+    .row{display:flex;gap:8px;flex-wrap:wrap}
+    input,textarea,select,button{padding:8px;border-radius:8px;border:1px solid #ccc}
+    ul{padding-left:18px}
+    .ing{display:flex;gap:8px;margin:6px 0}
+    .muted{color:#666;font-size:12px}
+  </style>
+</head>
+<body>
+  <h1>Receptenoverzicht</h1>
+
+  <div class="card">
+    <div class="row">
+      <input id="search" placeholder="Zoek op titel..." />
+      <select id="category">
+        <option value="">Categorie</option>
+        <option>Italian</option>
+        <option>Indian</option>
+        <option>Soep</option>
+        <option>Ontbijt</option>
+        <option>Hoofdgerecht</option>
+      </select>
+      <button id="btnRefresh">Lijst ophalen</button>
+    </div>
+  </div>
+
+  <div id="list" class="card">
+    <h3>Receptenlijst</h3>
+    <div id="recipes"></div>
+    <div class="muted" id="meta"></div>
+  </div>
+
+  <form id="createForm">
+    <h3>Nieuw recept toevoegen</h3>
+    <div class="row">
+      <input id="title" placeholder="Titel *" required />
+      <input id="categoryInput" placeholder="Categorie *" required />
+      <input id="prep" type="number" min="0" placeholder="Voorbereiding (min)" />
+      <input id="cook" type="number" min="0" placeholder="Kooktijd (min)" />
+    </div>
+    <textarea id="desc" rows="4" placeholder="Beschrijving (min. 10 tekens) *" required></textarea>
+
+    <h4>Ingrediënten</h4>
+    <div id="ings"></div>
+    <button type="button" id="addIng">+ Ingrediënt toevoegen</button>
+    <div style="margin-top:10px">
+      <button type="submit">Opslaan</button>
+    </div>
+    <div id="createMsg" class="muted"></div>
+  </form>
+
+  <script>
+    const API = 'http://localhost:4000/api/recipes';
+
+    const el = (sel) => document.querySelector(sel);
+    const recipesEl = el('#recipes');
+    const metaEl = el('#meta');
+
+    async function fetchRecipes() {
+      const q = new URLSearchParams();
+      const s = el('#search').value.trim();
+      const c = el('#category').value.trim();
+      if (s) q.set('search', s);
+      if (c) q.set('category', c);
+
+      const url = q.toString() ? `${API}?${q}` : API;
+      const res = await fetch(url);
+      const data = await res.json();
+
+     
+      const items = data.items || [];
+
+      recipesEl.innerHTML = items.map(r => `
+        <div class="card">
+          <b>${r.title}</b> <span class="muted">(${r.category || '-'})</span>
+          <div class="muted">voorbereiding: ${r.preparationTime ?? 0} min • kooktijd: ${r.cookTime ?? 0} min</div>
+          <p>${r.description}</p>
+          <b>Ingrediënten:</b>
+          <ul>${r.ingredients.map(i => `<li>${i.name} — ${i.quantity} ${i.unit}</li>`).join('')}</ul>
+        </div>
+      `).join('');
+
+      metaEl.textContent = `Totaal recepten: ${data.total || items.length}`;
+    }
+
+    
+    const ingsWrap = el('#ings');
+    function addIngRow(v = {}) {
+      const row = document.createElement('div');
+      row.className = 'ing';
+      row.innerHTML = `
+        <input placeholder="Naam *" value="${v.name||''}" class="ing-name" required />
+        <input type="number" min="0" placeholder="Hoeveelheid *" value="${v.quantity||''}" class="ing-qty" required />
+        <input placeholder="Eenheid (g, ml, st.)" value="${v.unit||''}" class="ing-unit" />
+        <button type="button" class="remove">Verwijderen</button>
+      `;
+      row.querySelector('.remove').onclick = () => row.remove();
+      ingsWrap.appendChild(row);
+    }
+    el('#addIng').onclick = () => addIngRow();
+    addIngRow();
+
+    el('#btnRefresh').onclick = (e) => { e.preventDefault(); fetchRecipes(); };
+
+    el('#createForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const body = {
+        title: el('#title').value.trim(),
+        category: el('#categoryInput').value.trim(),
+        description: el('#desc').value.trim(),
+        preparationTime: Number(el('#prep').value || 0),
+        cookTime: Number(el('#cook').value || 0),
+        ingredients: [...document.querySelectorAll('.ing')].map(row => ({
+          name: row.querySelector('.ing-name').value.trim(),
+          quantity: Number(row.querySelector('.ing-qty').value || 0),
+          unit: row.querySelector('.ing-unit').value.trim()
+        })).filter(i => i.name)
+      };
+
+      try {
+        const res = await fetch(API, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify(body)
+        });
+        const data = await res.json();
+        if (!res.ok) {
+          el('#createMsg').textContent = 'Opslaan mislukt: ' + (data?.message || res.status);
+          return;
+        }
+        el('#createMsg').textContent = '✓ Opgeslagen: ' + data.title;
+        e.target.reset();
+        ingsWrap.innerHTML = ''; addIngRow();
+        fetchRecipes();
+      } catch (err) {
+        el('#createMsg').textContent = 'Netwerkfout: ' + err.message;
+      }
+    });
+
+    fetchRecipes();
+  </script>
+</body>
+</html>
